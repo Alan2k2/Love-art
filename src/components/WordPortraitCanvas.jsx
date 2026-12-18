@@ -1,210 +1,103 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { RotateCcw, Search, Download, Sparkles } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { RotateCcw, Pause, Play, Download } from 'lucide-react';
 
-const INK_THEMES = {
-  classic: {
-    label: 'Classic Ink',
-    paper: [234, 231, 224],
-    ink: [18, 16, 15],
-    accent: '#a62639'
-  },
-  crimson: {
-    label: 'Crimson Ink',
-    paper: [243, 237, 231],
-    ink: [96, 16, 32],
-    accent: '#8c1d33'
-  },
-  noir: {
-    label: 'Noir Gold',
-    paper: [18, 16, 19],
-    ink: [238, 214, 168],
-    accent: '#e8c47a'
+const LOVE_PHRASE = 'I LOVE YOU ';
+const ASCII_RAMP = ' .:-=+*?708@';
+const SCRAMBLE_CHARS = '.:-=+*?708@ILOVEYOU';
+
+function mapColor(r, g, b, lum, colorMode) {
+  if (colorMode === 'rose') {
+    const nr = Math.min(255, Math.round(95 + lum * 160));
+    const ng = Math.min(255, Math.round(25 + Math.pow(lum, 1.45) * 195));
+    const nb = Math.min(255, Math.round(55 + Math.pow(lum, 1.25) * 185));
+    return [nr, ng, nb];
   }
-};
-
-function makeTextSheet(width, height, fontSpec, lineHeight, phrase) {
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-
-  ctx.fillStyle = '#000000';
-  ctx.fillRect(0, 0, width, height);
-  ctx.fillStyle = '#ffffff';
-  ctx.font = fontSpec;
-  ctx.textBaseline = 'top';
-
-  let y = 0;
-  let row = 0;
-  const repeatCount = Math.ceil(width / 40) + 6;
-  const fullPhrase = phrase.repeat(repeatCount);
-
-  while (y < height) {
-    const offset = (row * 3) % phrase.length;
-    const line = fullPhrase.slice(offset);
-    ctx.fillText(line, -4, y);
-    y += lineHeight;
-    row++;
+  if (colorMode === 'lime') {
+    const nr = Math.min(255, Math.round(25 + Math.pow(lum, 1.4) * 175));
+    const ng = Math.min(255, Math.round(70 + lum * 185));
+    const nb = Math.min(255, Math.round(15 + Math.pow(lum, 2.0) * 120));
+    return [nr, ng, nb];
   }
 
-  const { data } = ctx.getImageData(0, 0, width, height);
-  const mask = new Float32Array(width * height);
-  for (let i = 0; i < width * height; i++) {
-    mask[i] = data[i * 4] / 255;
-  }
-  return mask;
+  // 'color': vivid OLED-ready true colors (warm skin & golden dress popping on pitch black)
+  const gr = Math.min(255, Math.pow(r / 255, 0.85) * 255);
+  const gg = Math.min(255, Math.pow(g / 255, 0.85) * 255);
+  const gb = Math.min(255, Math.pow(b / 255, 0.85) * 255);
+  const avg = (gr + gg + gb) / 3;
+  const sat = 1.28;
+  return [
+    Math.max(0, Math.min(255, Math.round(avg + (gr - avg) * sat))),
+    Math.max(0, Math.min(255, Math.round(avg + (gg - avg) * sat))),
+    Math.max(0, Math.min(255, Math.round(avg + (gb - avg) * sat)))
+  ];
 }
 
-// Pure JS high-likeness typographic ink portrait renderer (zero photo background)
-function renderTypographicPortrait(img, width, height, theme, density) {
-  const srcCanvas = document.createElement('canvas');
-  srcCanvas.width = width;
-  srcCanvas.height = height;
-  const sctx = srcCanvas.getContext('2d', { willReadFrequently: true });
-  sctx.drawImage(img, 0, 0, width, height);
-  const srcData = sctx.getImageData(0, 0, width, height).data;
+function buildAsciiGrid(img, cols, rows, colorMode) {
+  const off = document.createElement('canvas');
+  off.width = cols;
+  off.height = rows;
+  const ctx = off.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0, cols, rows);
+  const { data } = ctx.getImageData(0, 0, cols, rows);
 
-  const total = width * height;
-  const alpha = new Float32Array(total);
-  const gray = new Float32Array(total);
+  const cells = new Array(cols * rows);
+  let loveCursor = 0;
 
-  // Extract grayscale & alpha inside foreground silhouette
-  const fgSamples = [];
-  for (let i = 0; i < total; i++) {
-    const a = srcData[i * 4 + 3] / 255;
-    alpha[i] = a;
-    const r = srcData[i * 4] / 255;
-    const g = srcData[i * 4 + 1] / 255;
-    const b = srcData[i * 4 + 2] / 255;
-    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-    gray[i] = lum;
-    if (a > 0.5 && (i & 3) === 0) {
-      fgSamples.push(lum);
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const idx = row * cols + col;
+      const p = idx * 4;
+      const r = data[p];
+      const g = data[p + 1];
+      const b = data[p + 2];
+      const a = data[p + 3] / 255;
+
+      const rawLum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+      // Enhance contrast slightly so eyes, smile & highlights glow like the reel
+      const lum = Math.max(0, Math.min(1, Math.pow(rawLum, 0.92)));
+      const [cr, cg, cb] = mapColor(r, g, b, lum, colorMode);
+
+      const asciiIdx = Math.min(ASCII_RAMP.length - 1, Math.floor(lum * ASCII_RAMP.length));
+      const asciiChar = ASCII_RAMP[asciiIdx];
+
+      const loveChar = LOVE_PHRASE[loveCursor % LOVE_PHRASE.length];
+      if (a > 0.2) loveCursor++;
+
+      // Deterministic seed per cell for smooth shimmering
+      const seed = Math.sin(col * 12.9898 + row * 78.233) * 43758.5453;
+      const rand = seed - Math.floor(seed);
+
+      cells[idx] = {
+        col,
+        row,
+        a,
+        lum,
+        r: cr,
+        g: cg,
+        b: cb,
+        asciiChar,
+        loveChar,
+        rand
+      };
     }
   }
 
-  // Percentile auto-contrast so her face, eyes, and smile pop crisply
-  fgSamples.sort((a, b) => a - b);
-  const lo = fgSamples[Math.floor(fgSamples.length * 0.04)] ?? 0.05;
-  const hi = fgSamples[Math.floor(fgSamples.length * 0.96)] ?? 0.95;
-  const span = Math.max(0.18, hi - lo);
-
-  // Build 3 crisp typography layers of "I LOVE YOU"
-  const scale = width / 960;
-  const isFine = density === 'fine';
-  const boldSize = Math.round((isFine ? 12.5 : 16) * scale);
-  const boldLine = Math.round((isFine ? 11.5 : 15) * scale);
-  const medSize = Math.round((isFine ? 11.5 : 15) * scale);
-  const medLine = Math.round((isFine ? 11.0 : 14.5) * scale);
-  const etchSize = Math.round((isFine ? 10.5 : 13.5) * scale);
-  const etchLine = Math.round((isFine ? 10.5 : 13.5) * scale);
-
-  const txtBold = makeTextSheet(
-    width,
-    height,
-    `700 ${boldSize}px "Oswald", Impact, sans-serif`,
-    boldLine,
-    'I LOVE YOU  '
-  );
-  const txtMed = makeTextSheet(
-    width,
-    height,
-    `600 ${medSize}px "Playfair Display", Georgia, serif`,
-    medLine,
-    'I Love You  '
-  );
-  const txtEtched = makeTextSheet(
-    width,
-    height,
-    `500 ${etchSize}px "Plus Jakarta Sans", Arial, sans-serif`,
-    etchLine,
-    'i love you  '
-  );
-
-  const outCanvas = document.createElement('canvas');
-  outCanvas.width = width;
-  outCanvas.height = height;
-  const octx = outCanvas.getContext('2d');
-  const outImg = octx.createImageData(width, height);
-  const out = outImg.data;
-
-  const [pr, pg, pb] = theme.paper;
-  const [ir, ig, ib] = theme.ink;
-
-  // Approximate phrase count drawn inside the silhouette
-  let fgPixelCount = 0;
-
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const i = y * width + x;
-      const a = alpha[i];
-
-      // Subtle archival paper grain
-      const grain = ((Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1) * 5 - 2.5;
-
-      if (a < 0.02) {
-        out[i * 4] = Math.max(0, Math.min(255, pr + grain));
-        out[i * 4 + 1] = Math.max(0, Math.min(255, pg + grain));
-        out[i * 4 + 2] = Math.max(0, Math.min(255, pb + grain));
-        out[i * 4 + 3] = 255;
-        continue;
-      }
-
-      fgPixelCount++;
-
-      // Normalized darkness (0 = brightest highlight, 1 = deepest shadow/hair)
-      const normL = Math.max(0, Math.min(1, (gray[i] - lo) / span));
-      const darkness = 1 - normL;
-
-      // 1. Deep black hair & shadow mass with crisp paper-colored "i love you" etched inside
-      const deepMask = Math.max(0, Math.min(1, (darkness - 0.54) / 0.16)) * a;
-      const etchedCut = deepMask * txtEtched[i] * 0.8;
-
-      // 2. Editorial black-ink "I LOVE YOU" words on clean paper across face, skin & dress
-      const midWeight = Math.max(0, Math.min(1, (darkness - 0.05) / 0.56));
-      const textPattern = txtMed[i] * (1 - midWeight) + txtBold[i] * midWeight;
-      const inkFromText = textPattern * Math.min(1, 0.26 + darkness * 1.2) * a;
-
-      // 3. Subtle tonal ink depth inside darkest eye/eyebrow/smile creases for razor-sharp likeness
-      const creaseDepth = Math.pow(darkness, 2.5) * 0.22 * a;
-
-      const inkAmount = Math.max(
-        0,
-        Math.min(1, Math.max(deepMask - etchedCut, inkFromText + creaseDepth))
-      );
-
-      const inv = 1 - inkAmount;
-      out[i * 4] = Math.max(0, Math.min(255, pr * inv + ir * inkAmount + grain * inv));
-      out[i * 4 + 1] = Math.max(0, Math.min(255, pg * inv + ig * inkAmount + grain * inv));
-      out[i * 4 + 2] = Math.max(0, Math.min(255, pb * inv + ib * inkAmount + grain * inv));
-      out[i * 4 + 3] = 255;
-    }
-  }
-
-  octx.putImageData(outImg, 0, 0);
-
-  const avgPhraseArea = boldLine * (boldSize * 5.2);
-  const phraseCount = Math.max(120, Math.round(fgPixelCount / avgPhraseArea));
-
-  return { canvas: outCanvas, phraseCount };
+  return { cells, cols, rows };
 }
 
 export default function WordPortraitCanvas({ startDrawing }) {
   const frameRef = useRef(null);
   const canvasRef = useRef(null);
   const imgRef = useRef(null);
-  const renderedRef = useRef(null);
+  const gridRef = useRef(null);
   const animRef = useRef(null);
-  const progressRef = useRef(0);
-  const pointerRef = useRef({ active: false, x: 0, y: 0, isTouch: false });
+  const startTimeRef = useRef(null);
+  const pointerRef = useRef({ active: false, x: -999, y: -999 });
 
-  const [inkTheme, setInkTheme] = useState('classic');
-  const [density, setDensity] = useState('fine'); // 'fine' | 'bold'
-  const [loupeOn, setLoupeOn] = useState(false);
-  const [drawProgress, setDrawProgress] = useState(0);
-  const [isFinished, setIsFinished] = useState(false);
-  const [phraseCount, setPhraseCount] = useState(0);
+  const [charMode, setCharMode] = useState('love'); // 'love' | 'ascii'
+  const [colorMode, setColorMode] = useState('color'); // 'color' | 'rose' | 'lime'
+  const [isPaused, setIsPaused] = useState(false);
   const [imageReady, setImageReady] = useState(false);
   const [replayNonce, setReplayNonce] = useState(0);
 
@@ -218,299 +111,274 @@ export default function WordPortraitCanvas({ startDrawing }) {
     };
   }, []);
 
-  const paintFrame = useCallback(
-    (progress) => {
-      const canvas = canvasRef.current;
-      const frame = frameRef.current;
-      const rendered = renderedRef.current;
-      if (!canvas || !frame || !rendered) return;
+  const renderCanvasFrame = useCallback(
+    (ctx, width, height, grid, elapsedSec) => {
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, width, height);
 
-      const theme = INK_THEMES[inkTheme];
-      const ctx = canvas.getContext('2d');
-      const rect = frame.getBoundingClientRect();
-      const dpr = Math.min(window.devicePixelRatio || 1, 2.25);
+      if (!grid) return;
 
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const { cells, cols, rows } = grid;
+      const cellW = width / cols;
+      const cellH = height / rows;
+      const fontSize = Math.max(5.5, cellH * 1.02);
 
-      // Fill clean paper base
-      const [pr, pg, pb] = theme.paper;
-      ctx.fillStyle = `rgb(${pr},${pg},${pb})`;
-      ctx.fillRect(0, 0, rect.width, rect.height);
+      ctx.font = `700 ${fontSize.toFixed(1)}px "JetBrains Mono", monospace`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
 
-      // Reveal progressively from her smiling face outward (smooth radial ink bloom)
-      if (progress < 0.999) {
-        const cx = rect.width * 0.48;
-        const cy = rect.height * 0.34;
-        const maxR = Math.hypot(rect.width, rect.height) * 0.95;
-        const curR = maxR * progress;
-
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(cx, cy, curR, 0, Math.PI * 2);
-        ctx.closePath();
-        ctx.clip();
-        ctx.drawImage(rendered, 0, 0, rect.width, rect.height);
-        ctx.restore();
-      } else {
-        ctx.drawImage(rendered, 0, 0, rect.width, rect.height);
-      }
-
-      // 2.8x Magnifying Loupe so she can read every "I LOVE YOU" crystal clear
+      // Top-to-bottom Matrix decode sweep over first 2.3 seconds
+      const revealRow = Math.min(rows + 8, (elapsedSec / 2.3) * (rows + 8));
       const p = pointerRef.current;
-      if (loupeOn && p.active) {
-        const lensR = Math.min(rect.width, rect.height) * 0.21;
-        const zoom = 2.8;
-        const lensX = Math.max(lensR + 8, Math.min(rect.width - lensR - 8, p.x));
-        const rawY = p.isTouch ? p.y - lensR * 1.18 : p.y;
-        const lensY = Math.max(lensR + 8, Math.min(rect.height - lensR - 8, rawY));
+      const glowR = Math.min(width, height) * 0.17;
 
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(lensX, lensY, lensR, 0, Math.PI * 2);
-        ctx.closePath();
-        ctx.clip();
+      for (let i = 0; i < cells.length; i++) {
+        const cell = cells[i];
+        if (cell.row > revealRow) continue;
 
-        const srcW = (lensR * 2) / zoom;
-        const srcH = (lensR * 2) / zoom;
-        const scaleX = rendered.width / rect.width;
-        const scaleY = rendered.height / rect.height;
+        const x = (cell.col + 0.5) * cellW;
+        const y = (cell.row + 0.5) * cellH;
+        const distFromWave = revealRow - cell.row;
 
-        ctx.fillStyle = `rgb(${pr},${pg},${pb})`;
-        ctx.fillRect(lensX - lensR, lensY - lensR, lensR * 2, lensR * 2);
+        // Subtle animated background ASCII dust (like the reel's dark terminal ambiance!)
+        if (cell.a < 0.14) {
+          const twinkle = Math.sin(elapsedSec * 1.8 + cell.rand * 25 + cell.col * 0.15);
+          if (twinkle > 0.55) {
+            const bgChars = '.:-=+?';
+            const bgChar = bgChars[Math.floor((cell.rand * 10 + elapsedSec * 0.6) % bgChars.length)];
+            const bgAlpha = (twinkle - 0.55) * 0.24;
+            ctx.fillStyle =
+              colorMode === 'lime'
+                ? `rgba(163,247,58,${bgAlpha.toFixed(2)})`
+                : colorMode === 'rose'
+                  ? `rgba(255,107,157,${bgAlpha.toFixed(2)})`
+                  : `rgba(140,145,160,${bgAlpha.toFixed(2)})`;
+            ctx.fillText(bgChar, x, y);
+          }
+          continue;
+        }
 
-        ctx.drawImage(
-          rendered,
-          (p.x - srcW / 2) * scaleX,
-          (p.y - srcH / 2) * scaleY,
-          srcW * scaleX,
-          srcH * scaleY,
-          lensX - lensR,
-          lensY - lensR,
-          lensR * 2,
-          lensR * 2
-        );
-        ctx.restore();
+        // Living diagonal shimmer wave across her portrait (matches frame_55 -> frame_72!)
+        const wave = Math.sin(cell.col * 0.085 + cell.row * 0.055 - elapsedSec * 2.5);
+        const shimmer = 0.88 + wave * 0.16;
 
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(lensX, lensY, lensR, 0, Math.PI * 2);
-        ctx.strokeStyle = theme.accent;
-        ctx.lineWidth = 2.4;
-        ctx.shadowColor = 'rgba(0, 0, 0, 0.28)';
-        ctx.shadowBlur = 14;
-        ctx.stroke();
-        ctx.restore();
+        // Determine character
+        let ch;
+        if (distFromWave < 5 && elapsedSec < 2.6) {
+          // Leading decode edge scrambles live before snapping into place
+          const scIdx = Math.floor((elapsedSec * 30 + cell.rand * 50) % SCRAMBLE_CHARS.length);
+          ch = SCRAMBLE_CHARS[scIdx];
+        } else if (charMode === 'ascii') {
+          // Subtle living character flicker on high-shimmer crests
+          if (wave > 0.92 && cell.lum > 0.25) {
+            const shifted = Math.min(
+              ASCII_RAMP.length - 1,
+              Math.max(1, Math.floor(cell.lum * ASCII_RAMP.length) + (cell.rand > 0.5 ? 1 : -1))
+            );
+            ch = ASCII_RAMP[shifted];
+          } else {
+            ch = cell.asciiChar;
+          }
+        } else {
+          // 'love' mode: bright & midtone portrait pixels use "I LOVE YOU ", dark hair shadows use crisp ASCII
+          if (cell.lum < 0.18) {
+            ch = cell.lum < 0.08 ? ':' : '-';
+          } else {
+            ch = cell.loveChar === ' ' ? (cell.lum > 0.55 ? '♥' : '·') : cell.loveChar;
+          }
+        }
+
+        let r = Math.min(255, Math.round(cell.r * shimmer));
+        let g = Math.min(255, Math.round(cell.g * shimmer));
+        let b = Math.min(255, Math.round(cell.b * shimmer));
+        let alpha = Math.min(1, (0.28 + cell.lum * 0.82) * cell.a);
+
+        // Bright neon flash on the leading decode scanline
+        if (distFromWave < 3.5 && elapsedSec < 2.6) {
+          const spark = 1 - distFromWave / 3.5;
+          r = Math.min(255, Math.round(r + (163 - r) * spark * 0.65));
+          g = Math.min(255, Math.round(g + (247 - g) * spark * 0.65));
+          b = Math.min(255, Math.round(b + (58 - b) * spark * 0.65));
+          alpha = Math.min(1, alpha + spark * 0.45);
+        }
+
+        // Interactive pointer/touch glow ripple
+        if (p.active) {
+          const d = Math.hypot(x - p.x, y - p.y);
+          if (d < glowR) {
+            const boost = (1 - d / glowR) * 0.6;
+            r = Math.min(255, Math.round(r + (255 - r) * boost));
+            g = Math.min(255, Math.round(g + (230 - g) * boost));
+            b = Math.min(255, Math.round(b + (240 - b) * boost));
+            alpha = Math.min(1, alpha + boost * 0.4);
+          }
+        }
+
+        ctx.fillStyle = `rgba(${r},${g},${b},${alpha.toFixed(2)})`;
+        ctx.fillText(ch, x, y);
       }
     },
-    [inkTheme, loupeOn]
+    [charMode, colorMode]
   );
 
-  // Build pure-JS typographic ink portrait & animate reveal
+  // Build grid & start continuous live animation loop
   useEffect(() => {
     if (!imageReady || !imgRef.current || !canvasRef.current || !frameRef.current) return;
     if (!startDrawing) return;
 
-    let cancelled = false;
     const canvas = canvasRef.current;
     const frame = frameRef.current;
-    const theme = INK_THEMES[inkTheme];
+    const ctx = canvas.getContext('2d');
 
-    const syncCanvasSize = () => {
+    const syncGrid = () => {
       const rect = frame.getBoundingClientRect();
-      const dpr = Math.min(window.devicePixelRatio || 1, 2.25);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = Math.max(1, Math.round(rect.width * dpr));
       canvas.height = Math.max(1, Math.round(rect.height * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const isMobile = rect.width < 430;
+      const cols = isMobile ? 64 : 86;
+      const rows = Math.round(cols * 1.08);
+      gridRef.current = buildAsciiGrid(imgRef.current, cols, rows, colorMode);
     };
 
-    const start = () => {
-      if (cancelled) return;
-      syncCanvasSize();
+    syncGrid();
+    startTimeRef.current = null;
 
-      // Render crisp 960x1200 typographic ink artwork in JS
-      const { canvas: artCanvas, phraseCount: count } = renderTypographicPortrait(
-        imgRef.current,
-        960,
-        1200,
-        theme,
-        density
-      );
-      renderedRef.current = artCanvas;
-      setPhraseCount(count);
+    let pausedElapsed = 3.0;
+    const tick = (now) => {
+      if (!startTimeRef.current) startTimeRef.current = now;
+      const elapsedSec = isPaused ? pausedElapsed : (now - startTimeRef.current) / 1000;
+      pausedElapsed = elapsedSec;
 
-      progressRef.current = 0;
-      setDrawProgress(0);
-      setIsFinished(false);
+      const rect = frame.getBoundingClientRect();
+      renderCanvasFrame(ctx, rect.width, rect.height, gridRef.current, elapsedSec);
 
-      const durationMs = 2800;
-      let startTime = null;
-
-      const tick = (now) => {
-        if (cancelled) return;
-        if (!startTime) startTime = now;
-        const t = Math.min(1, (now - startTime) / durationMs);
-        const eased = 1 - Math.pow(1 - t, 2.4);
-        progressRef.current = eased;
-        paintFrame(eased);
-        setDrawProgress(t);
-
-        if (t < 1) {
-          animRef.current = requestAnimationFrame(tick);
-        } else {
-          setIsFinished(true);
-        }
-      };
-
-      animRef.current = requestAnimationFrame(tick);
+      if (!isPaused) {
+        animRef.current = requestAnimationFrame(tick);
+      }
     };
 
-    if (document.fonts && document.fonts.ready) {
-      document.fonts.ready.then(start);
-    } else {
-      start();
-    }
+    animRef.current = requestAnimationFrame(tick);
 
     const handleResize = () => {
-      syncCanvasSize();
-      paintFrame(progressRef.current);
+      syncGrid();
+      const rect = frame.getBoundingClientRect();
+      renderCanvasFrame(ctx, rect.width, rect.height, gridRef.current, pausedElapsed);
     };
 
     window.addEventListener('resize', handleResize);
     return () => {
-      cancelled = true;
       cancelAnimationFrame(animRef.current);
       window.removeEventListener('resize', handleResize);
     };
-  }, [imageReady, inkTheme, density, replayNonce, startDrawing, paintFrame]);
+  }, [imageReady, colorMode, charMode, isPaused, replayNonce, startDrawing, renderCanvasFrame]);
 
-  useEffect(() => {
-    if (isFinished) {
-      paintFrame(1);
-    }
-  }, [loupeOn, isFinished, paintFrame]);
-
-  const updatePointer = (clientX, clientY, isTouch) => {
+  const updatePointer = (clientX, clientY) => {
     if (!frameRef.current) return;
     const rect = frameRef.current.getBoundingClientRect();
     pointerRef.current = {
       active: true,
       x: clientX - rect.left,
-      y: clientY - rect.top,
-      isTouch
+      y: clientY - rect.top
     };
-    if (loupeOn) paintFrame(progressRef.current);
   };
 
   const clearPointer = () => {
-    pointerRef.current = { active: false, x: 0, y: 0, isTouch: false };
-    if (loupeOn) paintFrame(progressRef.current);
+    pointerRef.current = { active: false, x: -999, y: -999 };
   };
 
   const handleDownload = () => {
     if (!imgRef.current) return;
-    const theme = INK_THEMES[inkTheme];
-    const { canvas: hiRes } = renderTypographicPortrait(imgRef.current, 1440, 1800, theme, density);
-
-    const ctx = hiRes.getContext('2d');
-    const [ir, ig, ib] = theme.ink;
-    ctx.font = 'italic 600 28px "Cormorant Garamond", Georgia, serif';
-    ctx.fillStyle = `rgba(${ir},${ig},${ib},0.65)`;
-    ctx.textAlign = 'center';
-    ctx.fillText('Drawn in every word — I Love You ♥', hiRes.width / 2, hiRes.height - 44);
+    const exportCanvas = document.createElement('canvas');
+    exportCanvas.width = 1080;
+    exportCanvas.height = 1350;
+    const ectx = exportCanvas.getContext('2d');
+    const hiGrid = buildAsciiGrid(imgRef.current, 92, 99, colorMode);
+    renderCanvasFrame(ectx, exportCanvas.width, exportCanvas.height, hiGrid, 5.0);
 
     const link = document.createElement('a');
-    link.download = `i-love-you-portrait-${inkTheme}.png`;
-    link.href = hiRes.toDataURL('image/png');
+    link.download = `i-love-you-ascii-${charMode}-${colorMode}.png`;
+    link.href = exportCanvas.toDataURL('image/png');
     link.click();
   };
 
   return (
     <motion.section
       className="portrait-stage"
-      initial={{ opacity: 0, y: 24 }}
+      initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.75, ease: [0.22, 1, 0.36, 1] }}
+      transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
     >
-      <div
-        ref={frameRef}
-        className={`canvas-frame ${loupeOn ? 'loupe-active' : ''}`}
-        onPointerMove={(e) => updatePointer(e.clientX, e.clientY, e.pointerType === 'touch')}
-        onPointerDown={(e) => updatePointer(e.clientX, e.clientY, e.pointerType === 'touch')}
-        onPointerLeave={clearPointer}
-        onPointerUp={() => {
-          if (pointerRef.current.isTouch) clearPointer();
-        }}
-      >
-        <canvas
-          ref={canvasRef}
-          className="portrait-canvas"
-          aria-label="Typographic ink portrait drawn purely with the words I Love You"
-        />
-
-        <div className="frame-top-bar">
-          <div className="stat-pill">
-            <span className={`stat-dot ${isFinished ? 'done' : ''}`} />
-            <span>
-              {isFinished
-                ? `${phraseCount.toLocaleString()}+ “I LOVE YOU”s`
-                : `Inking… ${Math.round(drawProgress * 100)}%`}
-            </span>
+      <div className="portrait-terminal">
+        <div className="terminal-chrome">
+          <div className="traffic-lights">
+            <span className="tl-dot tl-red" />
+            <span className="tl-dot tl-yellow" />
+            <span className="tl-dot tl-green" />
           </div>
-
-          {loupeOn && (
-            <div className="stat-pill stat-pill-accent">
-              <Search size={12} />
-              <span>Loupe 2.8×</span>
-            </div>
-          )}
+          <span className="terminal-title">~/i-love-you-portrait</span>
+          <span className="terminal-title" style={{ opacity: 0.55 }}>
+            {charMode === 'love' ? 'I LOVE YOU' : 'ASCII'}
+          </span>
         </div>
 
-        <AnimatePresence>
-          {loupeOn && (
-            <motion.div
-              className="loupe-hint"
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 8 }}
-            >
-              Drag over the portrait to read every “I LOVE YOU”
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        <div className="draw-progress-track">
-          <motion.div
-            className="draw-progress-fill"
-            style={{ scaleX: drawProgress }}
-            transition={{ ease: 'linear', duration: 0.05 }}
+        <div
+          ref={frameRef}
+          className="canvas-frame"
+          onPointerMove={(e) => updatePointer(e.clientX, e.clientY)}
+          onPointerDown={(e) => updatePointer(e.clientX, e.clientY)}
+          onPointerLeave={clearPointer}
+          onPointerUp={clearPointer}
+        >
+          <canvas
+            ref={canvasRef}
+            className="portrait-canvas"
+            aria-label="Animated ASCII portrait drawn with the words I Love You"
           />
+        </div>
+
+        <div className="frame-status-bar">
+          <span className="live-indicator">
+            <span className={`live-dot ${isPaused ? 'paused' : ''}`} />
+            {isPaused ? 'PAUSED' : 'LIVE RENDERING'}
+          </span>
+          <span>touch / hover to glow</span>
         </div>
       </div>
 
+      {/* Controls Dock */}
       <div className="controls-dock">
         <div className="controls-row">
-          <div className="segmented-group" role="tablist" aria-label="Ink style">
-            {Object.entries(INK_THEMES).map(([id, item]) => (
-              <button
-                key={id}
-                type="button"
-                className={`seg-btn ${inkTheme === id ? 'active' : ''}`}
-                onClick={() => setInkTheme(id)}
-              >
-                {item.label}
-              </button>
-            ))}
+          <div className="segmented-group" role="tablist" aria-label="Character set">
+            <button
+              type="button"
+              className={`seg-btn ${charMode === 'love' ? 'active' : ''}`}
+              onClick={() => setCharMode('love')}
+            >
+              I LOVE YOU
+            </button>
+            <button
+              type="button"
+              className={`seg-btn ${charMode === 'ascii' ? 'active' : ''}`}
+              onClick={() => setCharMode('ascii')}
+            >
+              ASCII (@80?+)
+            </button>
           </div>
 
-          <div className="segmented-group" style={{ maxWidth: 162 }} role="tablist" aria-label="Word density">
+          <div className="segmented-group" role="tablist" aria-label="Color theme">
             {[
-              { id: 'fine', label: 'Fine Print' },
-              { id: 'bold', label: 'Bold' }
+              { id: 'color', label: 'Color' },
+              { id: 'rose', label: 'Rose' },
+              { id: 'lime', label: 'Matrix' }
             ].map((item) => (
               <button
                 key={item.id}
                 type="button"
-                className={`seg-btn ${density === item.id ? 'active' : ''}`}
-                onClick={() => setDensity(item.id)}
+                className={`seg-btn ${colorMode === item.id ? 'active' : ''}`}
+                onClick={() => setColorMode(item.id)}
               >
                 {item.label}
               </button>
@@ -518,25 +386,28 @@ export default function WordPortraitCanvas({ startDrawing }) {
           </div>
         </div>
 
-        <div className="action-grid action-grid-3">
+        <div className="action-grid">
           <motion.button
             type="button"
             className="action-btn"
             whileTap={{ scale: 0.94 }}
-            onClick={() => setReplayNonce((n) => n + 1)}
+            onClick={() => {
+              setIsPaused(false);
+              setReplayNonce((n) => n + 1);
+            }}
           >
-            <RotateCcw size={16} />
-            <span>Replay Draw</span>
+            <RotateCcw size={14} />
+            <span>Replay</span>
           </motion.button>
 
           <motion.button
             type="button"
-            className={`action-btn ${loupeOn ? 'active' : ''}`}
+            className={`action-btn ${isPaused ? 'active' : ''}`}
             whileTap={{ scale: 0.94 }}
-            onClick={() => setLoupeOn((v) => !v)}
+            onClick={() => setIsPaused((p) => !p)}
           >
-            <Search size={16} />
-            <span>Read Closer</span>
+            {isPaused ? <Play size={14} /> : <Pause size={14} />}
+            <span>{isPaused ? 'Resume' : 'Pause'}</span>
           </motion.button>
 
           <motion.button
@@ -545,14 +416,9 @@ export default function WordPortraitCanvas({ startDrawing }) {
             whileTap={{ scale: 0.94 }}
             onClick={handleDownload}
           >
-            <Download size={16} />
-            <span>Save Print</span>
+            <Download size={14} />
+            <span>Save PNG</span>
           </motion.button>
-        </div>
-
-        <div className="dock-tip">
-          <Sparkles size={13} />
-          <span>100% drawn with JavaScript &amp; “I LOVE YOU” — zero photo background</span>
         </div>
       </div>
     </motion.section>

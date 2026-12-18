@@ -1,12 +1,12 @@
 import React from 'react';
 import { motion } from 'framer-motion';
 
-const PARTICLES = [
-  { id: 1, x: '8%', size: 11, delay: 0, duration: 12 },
-  { id: 2, x: '24%', size: 9, delay: 2.5, duration: 14 },
-  { id: 3, x: '48%', size: 12, delay: 4.2, duration: 13 },
-  { id: 4, x: '72%', size: 10, delay: 1.5, duration: 15 },
-  { id: 5, x: '90%', size: 11, delay: 3.4, duration: 11.5 }
+const SYMBOLS = [
+  { id: 1, x: '9%', ch: '♥', delay: 0, duration: 12 },
+  { id: 2, x: '26%', ch: '+', delay: 2.4, duration: 14 },
+  { id: 3, x: '52%', ch: '♥', delay: 4.1, duration: 13 },
+  { id: 4, x: '76%', ch: '*', delay: 1.3, duration: 15 },
+  { id: 5, x: '91%', ch: '♥', delay: 3.2, duration: 11.5 }
 ];
 
 export default function FloatingAmbient() {
@@ -21,30 +21,21 @@ export default function FloatingAmbient() {
         zIndex: 0
       }}
     >
-      {PARTICLES.map((p) => (
+      {SYMBOLS.map((s) => (
         <motion.span
-          key={p.id}
-          initial={{ y: '104vh', opacity: 0, scale: 0.75 }}
-          animate={{
-            y: '-8vh',
-            opacity: [0, 0.22, 0.14, 0],
-            scale: [0.75, 1, 0.85],
-            x: [0, 12, -10, 4]
-          }}
-          transition={{
-            duration: p.duration,
-            delay: p.delay,
-            repeat: Infinity,
-            ease: 'easeInOut'
-          }}
+          key={s.id}
+          initial={{ y: '104vh', opacity: 0 }}
+          animate={{ y: '-8vh', opacity: [0, 0.25, 0.14, 0] }}
+          transition={{ duration: s.duration, delay: s.delay, repeat: Infinity, ease: 'linear' }}
           style={{
             position: 'absolute',
-            left: p.x,
-            fontSize: p.size,
-            color: p.id % 2 === 0 ? '#181615' : '#a62639'
+            left: s.x,
+            fontFamily: 'var(--font-mono)',
+            fontSize: 12,
+            color: s.ch === '♥' ? '#ff6b9d' : '#a3f73a'
           }}
         >
-          ♥
+          {s.ch}
         </motion.span>
       ))}
     </div>
